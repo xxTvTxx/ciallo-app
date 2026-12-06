@@ -247,7 +247,7 @@ describe('createCialloGroup', () => {
 describe('default-model operations', () => {
   function bound(catalog: unknown, mutate: ReturnType<typeof vi.fn> = vi.fn(() => Promise.resolve({ ok: true, value: piAi({}) }))) {
     const ctx = Object.assign(new Context(), { remote: {
-      session: { modelCatalog: vi.fn(() => Promise.resolve(catalog)) },
+      models: { catalog: vi.fn(() => Promise.resolve(catalog)) },
       settings: { mutate },
     } })
     return { operations: createModelsOperations(ctx), mutate }
@@ -828,7 +828,7 @@ describe('ModelsSection CialloAPI card', () => {
         set: vi.fn(() => Promise.resolve({ ok: true, value: undefined })),
         unset: vi.fn(() => Promise.resolve({ ok: true, value: undefined })),
       },
-      session: { modelCatalog: vi.fn(() => Promise.resolve({ ok: false, error: new RemoteError('gateway/internal', 'down', {}) })) },
+      models: { catalog: vi.fn(() => Promise.resolve({ ok: false, error: new RemoteError('gateway/internal', 'down', {}) })) },
     }
   }
 

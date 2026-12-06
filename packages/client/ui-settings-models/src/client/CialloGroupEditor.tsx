@@ -7,8 +7,8 @@
  * Advanced.
  */
 
-import { useId, useState } from 'react'
-import type { ReactNode } from 'react'
+import { useCallback, useId, useState } from 'react'
+import type { ChangeEvent, ReactNode } from 'react'
 import type { CredentialInfo, LlmDiscoveredModel } from '@deepseek-ai/dsh-api-remotes/client'
 import { SegmentedControl, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { apiKeyFailure } from './apiKey.ts'
@@ -88,7 +88,7 @@ function effortsOf(model: DeepSeekModelDraft): string[] {
  * @returns the editor panel.
  */
 export function CialloGroupEditor(props: CialloGroupEditorProps): ReactNode {
-  const { route, stored, origin, protocols, operations, t } = props
+  const { route, stored, origin, protocols, operations, t, onClose } = props
   const creating = stored === undefined
   const cacheId = useId()
   const discovery = useCialloDiscovery(operations)
@@ -223,12 +223,24 @@ export function CialloGroupEditor(props: CialloGroupEditorProps): ReactNode {
     setFailure(undefined)
     try {
       const outcome = creating ? await createOnce(baseURL) : await editOnce(baseURL)
-      if (outcome === undefined) props.onClose(true)
+      if (outcome === undefined) onClose(true)
       else setFailure(outcome)
     } finally {
       setBusy(false)
     }
   }
+
+  const onKeyChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    changeKey(event.target.value)
+  }, [changeKey])
+
+  const onCancel = useCallback((): void => {
+    onClose(created || resume !== undefined)
+  }, [created, onClose, resume])
+
+  const onSubmit = useCallback((): void => {
+    void save()
+  }, [save])
 
   const detection = discovery.state
   const keyStatus = detection.kind === 'fetching'
@@ -274,7 +286,7 @@ export function CialloGroupEditor(props: CialloGroupEditorProps): ReactNode {
             required={creating}
             autoFocus={creating}
             disabled={disabled || (creating && resume !== undefined)}
-            onChange={(event) => { changeKey(event.target.value) }}
+            onChange={onKeyChange}
           />
           {keyFailure === undefined ? keyStatus : <p className={styles['error']}>{t(keyFailure)}</p>}
         </div>
@@ -406,8 +418,8 @@ export function CialloGroupEditor(props: CialloGroupEditorProps): ReactNode {
         submitLabelKey="cialloSave"
         submitBusyLabelKey="cialloSaving"
         cancelLabelKey={created ? 'close' : 'cancel'}
-        onCancel={() => { props.onClose(created || resume !== undefined) }}
-        onSubmit={() => { void save() }}
+        onCancel={onCancel}
+        onSubmit={onSubmit}
       />
     </div>
   )

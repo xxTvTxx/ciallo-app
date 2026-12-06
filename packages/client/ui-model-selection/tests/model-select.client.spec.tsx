@@ -36,7 +36,7 @@ const resolveText: ComponentProps<typeof ModelSelect>['resolveText'] = text => t
 
 const reasoning = {
   efforts: [
-    { id: 'off', name: 'Off' },
+    { id: 'low', name: 'Low' },
     { id: 'high', name: 'High' },
     { id: 'max', name: 'Max', description: 'Largest budget' },
   ],
@@ -275,7 +275,7 @@ describe('ModelSelect reasoning effort', () => {
     })
     fireEvent.click(trigger)
     expect(screen.getByRole('group', { name: '推理等级' })).toBeTruthy()
-    expect(chips('effort').map(item => item.textContent)).toEqual(['Off', 'High', 'Max'])
+    expect(chips('effort').map(item => item.textContent)).toEqual(['Low', 'High', 'Max'])
     expect(screen.queryByText('Largest budget')).toBeNull()
 
     fireEvent.click(screen.getByRole('menuitemradio', { name: /Max/ }))
@@ -317,6 +317,62 @@ describe('ModelSelect reasoning effort', () => {
     }))
     expect(chips('effort').map(item => item.textContent)).toEqual(['Default', 'Standard'])
     expect(screen.getByRole('menuitemradio', { name: 'Default', checked: true })).toBeTruthy()
+  })
+
+  const withOff = (provider: string, defaultEffort: string): ModelDirectoryState['groups'] => [{
+    id: provider,
+    name: 'Provider',
+    models: [{
+      id: 'model',
+      name: 'Model',
+      reasoning: {
+        efforts: [{ id: 'off', name: 'Off' }, { id: 'low', name: 'Low' }, { id: 'high', name: 'High' }],
+        defaultEffort,
+      },
+    }],
+  }]
+
+  it.each([
+    { provider: 'deepseek-official', defaultEffort: 'high', rows: ['Low', 'High'] },
+    { provider: 'deepseek-account', defaultEffort: 'high', rows: ['Low', 'High'] },
+    { provider: 'deepseek-official', defaultEffort: 'off', rows: ['Off', 'Low', 'High'] },
+    { provider: 'gateway', defaultEffort: 'high', rows: ['Off', 'Low', 'High'] },
+  ])('lists $rows for $provider with the model default $defaultEffort', ({ provider, defaultEffort, rows }) => {
+    const directory = createSnapshotStore(state({
+      groups: withOff(provider, defaultEffort),
+      current: { provider, model: 'model' },
+    }))
+    render(<ModelSelect {...responsiveHooks()} selectCacheRetention={noCache} renderSlot={renderLabel}
+      locked={false}
+      available
+      directory={directory}
+      load={vi.fn()} resolveText={resolveText}
+      select={vi.fn().mockResolvedValue({ ok: true, value: undefined })}
+      t={t}
+    />)
+
+    fireEvent.click(screen.getByRole('button', { name: /^选择模型/ }))
+    expect(chips('effort').map(item => item.textContent)).toEqual(rows)
+  })
+
+  it('names a saved off selection on a DeepSeek route without listing it', () => {
+    const directory = createSnapshotStore(state({
+      groups: withOff('deepseek-official', 'high'),
+      current: { provider: 'deepseek-official', model: 'model', reasoningEffort: 'off' },
+    }))
+    render(<ModelSelect {...responsiveHooks()} selectCacheRetention={noCache} renderSlot={renderLabel}
+      locked={false}
+      available
+      directory={directory}
+      load={vi.fn()} resolveText={resolveText}
+      select={vi.fn().mockResolvedValue({ ok: true, value: undefined })}
+      t={t}
+    />)
+
+    fireEvent.click(screen.getByRole('button', { name: '选择模型，当前 Model，推理等级 Off' }))
+    const rows = chips('effort')
+    expect(rows.map(item => item.textContent)).toEqual(['Low', 'High'])
+    expect(rows.map(item => item.getAttribute('aria-checked'))).toEqual(['false', 'false'])
   })
 
   it('opens model choices without exposing a saved route absent from the catalog', () => {
@@ -656,12 +712,12 @@ describe('ModelSelect keyboard walk', () => {
   it('↑↓ walk model rows and chips, wrapping, and stay open', () => {
     mountOpen()
     const [row] = modelRows()
-    const [off, high, max] = chips('effort')
+    const [low, high, max] = chips('effort')
     expect(document.activeElement).toBe(row)
     // false = preventDefault ran.
     expect(fireEvent.keyDown(row!, { key: 'ArrowDown' })).toBe(false)
-    expect(document.activeElement).toBe(off)
-    fireEvent.keyDown(off!, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(low)
+    fireEvent.keyDown(low!, { key: 'ArrowDown' })
     expect(document.activeElement).toBe(high)
     fireEvent.keyDown(high!, { key: 'ArrowDown' })
     expect(document.activeElement).toBe(max)

@@ -410,8 +410,10 @@ describe.skipIf(webSnapshotMode() === 'record').each([
         const menu = page.locator('[data-model-menu]')
         const chips = page.locator('[data-model-chip="effort"]')
         await trigger.click()
+        // The model declares Off, so Off leads the levels and is its default: the
+        // first pass leaves the selection without an effort, the second replaces max.
         await chips.first().click()
-        await expect.poll(() => scaffold.ctx.agentDefaultModel.currentSelection().reasoningEffort).toBeUndefined()
+        await expect.poll(() => scaffold.ctx.agentDefaultModel.currentSelection().reasoningEffort ?? 'off').toBe('off')
         await menu.waitFor({ state: 'detached' })
         await trigger.click()
         const last = chips.last()

@@ -3,7 +3,7 @@
  * DeepSeek Harness home (`~/.dsh`) into the active Ciallo App home (`~/.ciallo`).
  */
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { LegacyDshImportResult, LegacyDshSummary } from '@deepseek-ai/dsh-api-remotes/client'
 import { Button, Checkbox } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -59,13 +59,8 @@ export function LegacyDshImportBanner({
     return () => { cancelled = true }
   }, [operations])
 
-  if (summary === undefined || !summary.available || operations.importLegacyDsh === undefined) return null
-  const hasPendingItems = summary.newSessionCount > 0 || summary.newProviderCount > 0
-  if (onlyWithNewSessions && !hasPendingItems && (summary.sessionCount > 0 || summary.providerCount > 0) && result === undefined) {
-    return null
-  }
-
-  const runImport = async (): Promise<void> => {
+  const runImport = useCallback(async (): Promise<void> => {
+    /* v8 ignore next -- the import button only renders when importLegacyDsh is defined */
     if (operations.importLegacyDsh === undefined) return
     setBusy(true)
     setFailure(undefined)
@@ -90,6 +85,14 @@ export function LegacyDshImportBanner({
     } finally {
       setBusy(false)
     }
+  }, [controller, includeCredentials, onImported, operations])
+
+  const onImportClick = useCallback((): void => { void runImport() }, [runImport])
+
+  if (summary === undefined || !summary.available || operations.importLegacyDsh === undefined) return null
+  const hasPendingItems = summary.newSessionCount > 0 || summary.newProviderCount > 0
+  if (onlyWithNewSessions && !hasPendingItems && (summary.sessionCount > 0 || summary.providerCount > 0) && result === undefined) {
+    return null
   }
 
   const extraCount = (summary.hasSkills ? 1 : 0) + (summary.hasAgentsMd ? 1 : 0) + (summary.hasAttachments ? 1 : 0)
@@ -113,7 +116,7 @@ export function LegacyDshImportBanner({
         <Button
           variant="outline"
           disabled={busy || nothingPending}
-          onClick={() => { void runImport() }}
+          onClick={onImportClick}
         >
           {t(busy ? 'legacyDshImporting' : 'legacyDshImportAction')}
         </Button>

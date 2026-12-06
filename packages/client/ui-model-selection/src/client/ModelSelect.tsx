@@ -41,11 +41,12 @@
  */
 import { MenuGroup, MenuSurface, observeStickyMenuGroups } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
-  Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
-  type CSSProperties, type KeyboardEvent, type FocusEvent,
+  Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
+  type ChangeEvent, type CSSProperties, type KeyboardEvent, type FocusEvent,
 } from 'react'
 import clsx from 'clsx'
-import type { ModelReasoningEffort, ModelSelection } from '@deepseek-ai/dsh-api-remotes/client'
+import type { ModelSelection } from '@deepseek-ai/dsh-api-remotes/client'
+import type { ModelReasoningEffort } from '@deepseek-ai/dsh-api-settings-controller/types'
 import {
   IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconCloseFillRegular,
   IconDataOutlineRegular, IconWarningOutlineRegular, Input, StateDot, Tag, Toast,
@@ -75,6 +76,10 @@ type ModelRef = Pick<ModelSelection, 'provider' | 'model'>
  * row that opened the detail pane being left.
  */
 type FocusIntent = 'open' | 'expand' | 'detail' | { back: ModelMenuPaneRef }
+
+// DeepSeek's own routes accept `off` in requests, but conversations with thinking
+// disabled give poor results, so the seat offers it only as the model's default.
+const OFF_HIDDEN_PROVIDERS: ReadonlySet<string> = new Set(['deepseek-account', 'deepseek-official'])
 
 /** One dynamic effort chip; undefined means preserve the provider default. */
 interface EffortChoice {
@@ -177,18 +182,23 @@ export function ModelSelect(
       : effectiveEffort === undefined
         ? t('effort.providerDefault')
         : reasoning.efforts.find(level => level.id === effectiveEffort)?.name ?? effectiveEffort
-  const effortChoices = useMemo<readonly EffortChoice[]>(() => expandedReasoning === undefined
-    ? []
-    : [
+  const hidesOff = expandedChoice !== undefined && OFF_HIDDEN_PROVIDERS.has(expandedChoice.group.id)
+  const effortChoices = useMemo<readonly EffortChoice[]>(() => {
+    if (expandedReasoning === undefined) return []
+    const offered = hidesOff
+      ? expandedReasoning.efforts.filter(effort => effort.id !== 'off' || effort.id === expandedReasoning.defaultEffort)
+      : expandedReasoning.efforts
+    return [
       ...expandedReasoning.defaultEffort === undefined
         ? [{ key: 'provider-default', effort: undefined, label: t('effort.providerDefault') }]
         : [],
-      ...expandedReasoning.efforts.map((effort: ModelReasoningEffort) => ({
+      ...offered.map((effort: ModelReasoningEffort) => ({
         key: `effort:${effort.id}`,
         effort: effort.id,
         label: effort.name,
       })),
-    ], [expandedReasoning, t])
+    ]
+  }, [expandedReasoning, hidesOff, t])
   const { pending } = state
   const busy = pending !== null
 
@@ -276,6 +286,17 @@ export function ModelSelect(
     }
   }, [open, pane, activeModelIndex, visibleModels])
 
+  const changeQuery = useCallback((next: string): void => {
+    setQuery(next)
+    setHighlightedIndex(0)
+    // A new result list starts at its top, below no pinned heading.
+    if (groupsRef.current !== null) groupsRef.current.scrollTop = 0
+  }, [])
+  const updateQuery = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    changeQuery(event.target.value)
+  }, [changeQuery])
+  const dismissToast = useCallback((): void => { setToast(null) }, [])
+
   if (!available) return null
 
   const show = (): void => {
@@ -288,13 +309,6 @@ export function ModelSelect(
     setPane(LIST_PANE)
     setOpen(true)
     reload()
-  }
-
-  const changeQuery = (next: string): void => {
-    setQuery(next)
-    setHighlightedIndex(0)
-    // A new result list starts at its top, below no pinned heading.
-    if (groupsRef.current !== null) groupsRef.current.scrollTop = 0
   }
 
   const close = (restoreFocus = false): void => {
@@ -675,7 +689,7 @@ export function ModelSelect(
                   placeholder={t('search.placeholder')}
                   value={query}
                   readOnly={busy}
-                  onChange={(event) => { changeQuery(event.target.value) }}
+                  onChange={updateQuery}
                 />
                 {query !== '' && (
                   <button
@@ -784,7 +798,7 @@ export function ModelSelect(
           text={toast.text}
           icon={<IconWarningOutlineRegular />}
           anchor={rootRef.current?.closest<HTMLElement>('[data-composer-card]') ?? null}
-          onDone={() => { setToast(null) }}
+          onDone={dismissToast}
         />
       )}
     </div>

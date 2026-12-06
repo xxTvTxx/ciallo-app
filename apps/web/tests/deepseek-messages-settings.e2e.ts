@@ -359,6 +359,8 @@ describe.skipIf(webSnapshotMode() === 'record')('web e2e: DeepSeek Messages sett
     await page.getByRole('menuitemradio', { name: 'Messages Flash', exact: true }).waitFor()
     await compareOrRefreshGolden(join(EXPECTED, 'picker.expected.md'),
       await captureStableAria(page, '[role="group"][aria-label="模型与推理等级"]', scaffold.workspaceCwd), webSnapshotMode())
+    // The picker omits `off` on DeepSeek's own routes.
+    await expect.poll(() => page.locator('[data-model-chip="effort"]').allTextContents()).toEqual(['Low', 'High', 'Max'])
     // Model names and effort chips use regular weight, including the selected ones.
     const nameWeights = await page.locator('[data-model-row]').evaluateAll(rows => rows.map(row =>
       getComputedStyle(row.querySelector('span span')!).fontWeight,

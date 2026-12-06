@@ -6,8 +6,8 @@
  * group's proposed model becomes the default.
  */
 
-import { useEffect, useState } from 'react'
-import type { ReactNode } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import type { ChangeEvent, ReactNode } from 'react'
 import type { ObservableSnapshot, SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -111,7 +111,6 @@ export function CialloStartDialog(props: CialloStartDialogProps): ReactNode {
     if (!shown || (readiness.kind === 'skip' && !importedLegacy)) complete()
   }, [complete, importedLegacy, readiness.kind, shown])
 
-  if (!shown || (readiness.kind !== 'offer' && !importedLegacy)) return null
   const offered = readiness.kind === 'offer' ? readiness : undefined
   const target = route ?? (offered === undefined ? '' : nextCialloRoute(offered.taken))
 
@@ -125,7 +124,8 @@ export function CialloStartDialog(props: CialloStartDialogProps): ReactNode {
   const keyValue = keyDraft.trim()
   const keyFailure = apiKeyFailure(keyDraft)
 
-  const changeKey = (value: string): void => {
+  const changeKey = useCallback((value: string): void => {
+    /* v8 ignore next -- the key field only renders while offered */
     if (offered === undefined) return
     setRoute(target)
     setKeyDraft(value)
@@ -139,9 +139,10 @@ export function CialloStartDialog(props: CialloStartDialogProps): ReactNode {
       api: probeApi,
       apiKey: key,
     }, () => {})
-  }
+  }, [discovery, offered, target])
 
-  const start = async (): Promise<void> => {
+  const start = useCallback(async (): Promise<void> => {
+    /* v8 ignore next -- the start button only renders while offered */
     if (offered === undefined) return
     setBusy(true)
     setFailure(undefined)
@@ -194,7 +195,13 @@ export function CialloStartDialog(props: CialloStartDialogProps): ReactNode {
     } finally {
       setBusy(false)
     }
-  }
+  }, [api, complete, controller, keyValue, kindName, models, offered, operations, preferred, resume, t, target])
+
+  const onLegacyImported = useCallback((): void => { setImportedLegacy(true) }, [])
+  const onKeyChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => { changeKey(event.target.value) }, [changeKey])
+  const onStartClick = useCallback((): void => { void start() }, [start])
+
+  if (!shown || (readiness.kind !== 'offer' && !importedLegacy)) return null
 
   const status = keyFailure !== undefined
     ? <p className={css.error} role="alert">{t(keyFailure)}</p>
@@ -223,7 +230,7 @@ export function CialloStartDialog(props: CialloStartDialogProps): ReactNode {
         controller={controller}
         t={t}
         compact
-        onImported={() => { setImportedLegacy(true) }}
+        onImported={onLegacyImported}
       />
       {offered === undefined
         ? (
@@ -245,7 +252,7 @@ export function CialloStartDialog(props: CialloStartDialogProps): ReactNode {
                 autoFocus
                 required
                 disabled={busy || created || resume !== undefined}
-                onChange={(event) => { changeKey(event.target.value) }}
+                onChange={onKeyChange}
               />
             </label>
             <div className={css.field}>{status}</div>
@@ -261,7 +268,7 @@ export function CialloStartDialog(props: CialloStartDialogProps): ReactNode {
                     variant="primary"
                     className={css.primary}
                     disabled={busy || detection.kind !== 'found' || keyFailure !== undefined}
-                    onClick={() => { void start() }}
+                    onClick={onStartClick}
                   >
                     {t(busy ? 'startSubmitting' : 'startSubmit')}
                   </Button>

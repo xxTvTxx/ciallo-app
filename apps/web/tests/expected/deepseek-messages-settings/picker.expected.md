@@ -5,7 +5,7 @@
       - menuitemradio "Messages Flash" [checked]
       - group "推理等级":
         - text: 推理等级
-        - menuitemradio "Off"
+        - menuitemradio "Low"
         - menuitemradio "High" [checked]
         - menuitemradio "Max"
       - menuitemradio "DeepSeek-V4-Pro"

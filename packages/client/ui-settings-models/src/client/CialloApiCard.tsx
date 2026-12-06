@@ -5,7 +5,7 @@
  * key, and changes the gateway address for every group at once.
  */
 
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { SettingsNamespaceView } from '@deepseek-ai/dsh-api-remotes/client'
 import { IconPlusOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -58,7 +58,7 @@ type OpenEditor = { kind: 'edit'; route: string } | { kind: 'add'; route: string
  * @returns the card.
  */
 export function CialloApiCard(props: CialloApiCardProps): ReactNode {
-  const { namespace, protocols, operations, t } = props
+  const { namespace, protocols, operations, t, onSaved, onChanged } = props
   const [editor, setEditor] = useState<OpenEditor | undefined>(undefined)
   const [localOrigin, setLocalOrigin] = useState<string>(CIALLO_API.origin)
   const [addressDraft, setAddressDraft] = useState<string | undefined>(undefined)
@@ -77,10 +77,26 @@ export function CialloApiCard(props: CialloApiCardProps): ReactNode {
   const origin = (storedOrigin === undefined ? undefined : cialloApiOrigin(storedOrigin)) ?? localOrigin
   const blocked = props.readOnly || props.refreshing
 
-  const close = (changed: boolean, target: { provider: string; displayName: string }): void => {
+  const close = useCallback((changed: boolean, target: { provider: string; displayName: string }): void => {
     setEditor(undefined)
-    if (changed) props.onSaved(target)
-  }
+    if (changed) onSaved(target)
+  }, [onSaved])
+
+  const editedGroup = editor?.kind === 'edit'
+    ? groups.find(group => group.route === editor.route)
+    : undefined
+
+  const closeEdit = useCallback((changed: boolean): void => {
+    /* v8 ignore next -- closeEdit is only rendered while its edit group is open */
+    if (editedGroup === undefined) return
+    close(changed, { provider: editedGroup.route, displayName: editedGroup.row.entry.displayName })
+  }, [close, editedGroup])
+
+  const closeAdd = useCallback((changed: boolean): void => {
+    /* v8 ignore next -- closeAdd is only rendered while the add editor is open */
+    if (editor?.kind !== 'add') return
+    close(changed, { provider: editor.route, displayName: editor.route })
+  }, [close, editor])
 
   const addressInvalid = addressDraft !== undefined && cialloApiBaseURL(addressDraft, 'openai-responses') === undefined
   const applyAddress = async (draft: string): Promise<void> => {
@@ -103,7 +119,7 @@ export function CialloApiCard(props: CialloApiCardProps): ReactNode {
         return
       }
       setAddressDraft(undefined)
-      props.onChanged()
+      onChanged()
     } finally {
       setAddressBusy(false)
     }
@@ -186,7 +202,7 @@ export function CialloApiCard(props: CialloApiCardProps): ReactNode {
                       operations={operations}
                       t={t}
                       readOnly={props.readOnly}
-                      onClose={(changed) => { close(changed, identity) }}
+                      onClose={closeEdit}
                     />
                   </li>
                 )
@@ -263,9 +279,7 @@ export function CialloApiCard(props: CialloApiCardProps): ReactNode {
             operations={operations}
             t={t}
             readOnly={props.readOnly}
-            onClose={(changed) => {
-              close(changed, { provider: editor.route, displayName: editor.route })
-            }}
+            onClose={closeAdd}
           />
         )
         : (

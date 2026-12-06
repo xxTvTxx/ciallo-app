@@ -114,7 +114,7 @@ export interface DefaultModelSelection {
 /**
  * Bind the page's Host operations to the plugin's own Remote namespaces.
  * @param ctx - the page plugin's context, which declares `remote.credentials`,
- * `remote.llm`, `remote.session`, and `remote.settings` in its own `inject`.
+ * `remote.llm`, `remote.models`, and `remote.settings` in its own `inject`.
  * @returns the callbacks the section and its cards are injected with.
  */
 export function createModelsOperations(ctx: ClientContext): ModelsOperations {
@@ -140,7 +140,7 @@ export function createModelsOperations(ctx: ClientContext): ModelsOperations {
         : { kind: 'refused', message: response.error.message }
     },
     defaultModelAvailable: async () => {
-      const response = await ctx.remote.session.modelCatalog()
+      const response = await ctx.remote.models.catalog()
       if (!response.ok) return true
       const { default: selected, groups } = response.value
       return groups.some(group => group.id === selected.provider && group.models.some(model => model.id === selected.model))
