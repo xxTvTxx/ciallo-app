@@ -15,6 +15,7 @@ import {
   type SessionHeader,
 } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionProjectionCache, { projectionCacheDomainSpec } from '@deepseek-ai/dsh-session-projection-cache'
@@ -210,7 +211,7 @@ describe('legacy ~/.dsh inspection and migration', () => {
     expect(remoteErrorOf(failure)?.code).toBe('settings/rejected')
   })
 
-  it('hydrates open SessionProjectionCache in memory via storageDomain and coldSnapshot without restart', async () => {
+  it('hydrates open SessionProjectionCache in memory via storageDomain and cold read warm-up without restart', async () => {
     const legacyRoot = await makeTempDir('dsh-legacy-projcache-src-')
     const targetRoot = await makeTempDir('dsh-target-projcache-dst-')
     const workspaceDir = await makeTempDir('dsh-workspace-projcache-')
@@ -311,6 +312,7 @@ describe('legacy ~/.dsh inspection and migration', () => {
       { name: storageDomainName, inject: storageDomainInject, apply: storageDomainApply, Config: storageDomainConfig },
       { backend: 'json' },
     )
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionStore)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.sessionProjections.register(titleProjectionDefinition)
@@ -330,23 +332,23 @@ describe('legacy ~/.dsh inspection and migration', () => {
     expect(before.available).toBe(true)
     expect(before.sessionCount).toBe(3)
     expect(before.newSessionCount).toBe(3)
-    expect(ctx.sessionProjectionCache.cachedSnapshot(headerA)).toBeUndefined()
-    expect(ctx.sessionProjectionCache.cachedSnapshot(headerB)).toBeUndefined()
-    expect(ctx.sessionProjectionCache.cachedSnapshot(headerC)).toBeUndefined()
+    expect(ctx.sessionProjections.getProjectionsFromCache(headerA)).toBeUndefined()
+    expect(ctx.sessionProjections.getProjectionsFromCache(headerB)).toBeUndefined()
+    expect(ctx.sessionProjections.getProjectionsFromCache(headerC)).toBeUndefined()
 
     const outcome = await controller.importLegacyDsh({ includeCredentials: false }, new AbortController().signal)
     expect(outcome.importedSessions).toBe(3)
     expect(outcome.skippedSessions).toBe(0)
 
-    expect(ctx.sessionProjectionCache.cachedSnapshot(headerA)?.values).toEqual({
+    expect(ctx.sessionProjections.getProjectionsFromCache(headerA)?.values).toEqual({
       title: 'Cached Legacy Title',
       sessionListMetadata: { blank: false, lastPromptAt: 1_700_000_000_050 },
     })
-    expect(ctx.sessionProjectionCache.cachedSnapshot(headerB)?.values).toEqual({
+    expect(ctx.sessionProjections.getProjectionsFromCache(headerB)?.values).toEqual({
       title: 'Cold Folded Title',
       sessionListMetadata: { blank: false, lastPromptAt: null },
     })
-    expect(ctx.sessionProjectionCache.cachedSnapshot(headerC)?.values).toEqual({
+    expect(ctx.sessionProjections.getProjectionsFromCache(headerC)?.values).toEqual({
       title: 'Repaired Cold Title',
       sessionListMetadata: { blank: false, lastPromptAt: null },
     })
@@ -356,13 +358,13 @@ describe('legacy ~/.dsh inspection and migration', () => {
 
     // Remove Session C's on-disk + in-memory cache row via storageDomain to simulate a prior raw copy lacking cache.
     await ctx.storageDomain.get(projectionCacheDomainSpec.name)?.table('sessions').delete(idC)
-    expect(ctx.sessionProjectionCache.cachedSnapshot(headerC)).toBeUndefined()
+    expect(ctx.sessionProjections.getProjectionsFromCache(headerC)).toBeUndefined()
 
     const needsHeal = await controller.inspectLegacyDsh(new AbortController().signal)
     expect(needsHeal.newSessionCount).toBe(1)
 
     await controller.importLegacyDsh({ includeCredentials: false }, new AbortController().signal)
-    expect(ctx.sessionProjectionCache.cachedSnapshot(headerC)?.values).toEqual({
+    expect(ctx.sessionProjections.getProjectionsFromCache(headerC)?.values).toEqual({
       title: 'Repaired Cold Title',
       sessionListMetadata: { blank: false, lastPromptAt: null },
     })

@@ -27,13 +27,22 @@
       "path": "../../core/session"
     },
     {
+      "path": "../../core/session-data"
+    },
+    {
       "path": "../../util/home-paths"
     },
     {
       "path": "../../util/native-command"
     },
     {
+      "path": "../../util/values"
+    },
+    {
       "path": "../../session/session-persistence"
+    },
+    {
+      "path": "../../session/session-projection"
     },
     {
       "path": "../../session/session-projection-cache"

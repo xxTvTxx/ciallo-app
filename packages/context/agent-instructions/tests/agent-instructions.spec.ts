@@ -32,7 +32,7 @@ import type {
 } from '@deepseek-ai/dsh-fs'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime, { type ToolEnvironmentId, type ToolEnvironmentTarget } from '@deepseek-ai/dsh-tools'
+import ToolRuntime, { type ToolHostId, type ToolHostTarget } from '@deepseek-ai/dsh-tools'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type {
   ToolExecution,
@@ -1339,20 +1339,20 @@ describe('workspace context rendering', () => {
       { absolutePath: '/repo/AGENTS.md', displayPath: 'AGENTS.md', content: 'root rule' },
       { absolutePath: '/repo/pkg/AGENTS.md', displayPath: 'pkg/AGENTS.md', content: 'package rule' },
     ]
-    const truncated = [{ displayPath: '~/.ciallo/AGENTS.md', originalBytes: 71680, includedBytes: 65129 }]
+    const truncated = [{ displayPath: '~/.ciallo/AGENTS.md', originalBytes: 71680, includedBytes: 65123 }]
 
     const { rendered, included } = renderAgentInstructionSet(files, { maxBytes: 65536 })
 
     expect(rendered).toEqual({
       text: [
         '<system-reminder>',
-        'Workspace instruction budget 65536 bytes: truncated ~/.ciallo/AGENTS.md from 71680 to 65129 bytes',
+        'Workspace instruction budget 65536 bytes: truncated ~/.ciallo/AGENTS.md from 71680 to 65123 bytes',
         '',
         baselineIntro,
         '',
         'Instructions from: ~/.ciallo/AGENTS.md',
         '',
-        userGlobal.content.slice(0, 65129),
+        userGlobal.content.slice(0, 65123),
         '',
         'Instructions from: AGENTS.md',
         '',
@@ -1405,7 +1405,7 @@ describe('workspace context rendering', () => {
   })
 
   it('keeps a user-global file that fills its budget exactly while the project chain fits only its notice and empty heading', () => {
-    const userGlobal = { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.ciallo/AGENTS.md', content: 'Use pnpm.' }
+    const userGlobal = { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.ciallo/AGENTS.md', content: 'Run a.' }
     const project = [
       { absolutePath: '/repo/AGENTS.md', displayPath: 'AGENTS.md', content: 'r'.repeat(1000) },
       { absolutePath: '/repo/packages/app/AGENTS.md', displayPath: 'packages/app/AGENTS.md', content: 'a'.repeat(1000) },
@@ -1429,7 +1429,7 @@ describe('workspace context rendering', () => {
       '',
       'Instructions from: ~/.ciallo/AGENTS.md',
       '',
-      'Use pnpm.',
+      'Run a.',
       '',
       'Instructions from: packages/app/src/feature/AGENTS.md',
       '',
@@ -1442,7 +1442,7 @@ describe('workspace context rendering', () => {
   })
 
   it('keeps a user-global file that fills its budget exactly while the project chain fits only its bare notice', () => {
-    const userGlobal = { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.ciallo/AGENTS.md', content: 'g'.repeat(5) }
+    const userGlobal = { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.ciallo/AGENTS.md', content: 'g'.repeat(2) }
     expect(Buffer.byteLength(renderAgentInstructions([userGlobal], { maxBytes: 316 }).text, 'utf8')).toBe(316)
     expect(renderAgentInstructions(deepProjectFiles, { maxBytes: 316 }).text).toBe(deepProjectMarker(316))
 
@@ -1456,7 +1456,7 @@ describe('workspace context rendering', () => {
       '',
       'Instructions from: ~/.ciallo/AGENTS.md',
       '',
-      'g'.repeat(5),
+      'g'.repeat(2),
       '</system-reminder>',
     ].join('\n'))
     expect(included).toEqual([userGlobal])
@@ -1469,10 +1469,10 @@ describe('workspace context rendering', () => {
     )
     const deepestHeading = 'Instructions from: aaaaaaaaaa/bbbbbbbbbb/cccccccccc/dddddddddd/AGENTS.md'
     expect(renderAgentInstructions(deepProjectFiles, { maxBytes: 318 }).text).toBe(`${deepProjectMarker(318)}\n\n${deepestHeading}\n\n`)
-    expect(renderAgentInstructions([userGlobal(6)], { maxBytes: 318 })).toMatchObject({ omitted: [], truncated: [] })
+    expect(renderAgentInstructions([userGlobal(3)], { maxBytes: 318 })).toMatchObject({ omitted: [], truncated: [] })
 
-    const atBound = renderAgentInstructionSet([userGlobal(5), ...deepProjectFiles], { maxBytes: 318 })
-    const overBound = renderAgentInstructionSet([userGlobal(6), ...deepProjectFiles], { maxBytes: 318 })
+    const atBound = renderAgentInstructionSet([userGlobal(2), ...deepProjectFiles], { maxBytes: 318 })
+    const overBound = renderAgentInstructionSet([userGlobal(3), ...deepProjectFiles], { maxBytes: 318 })
 
     expect(atBound.rendered.text).toBe([
       '<system-reminder>',
@@ -1482,7 +1482,7 @@ describe('workspace context rendering', () => {
       '',
       'Instructions from: ~/.ciallo/AGENTS.md',
       '',
-      'g'.repeat(5),
+      'g'.repeat(2),
       '',
       deepestHeading,
       '',
@@ -1490,7 +1490,7 @@ describe('workspace context rendering', () => {
       '</system-reminder>',
     ].join('\n'))
     expect(Buffer.byteLength(atBound.rendered.text, 'utf8')).toBe(2 * 318)
-    expect(atBound.included).toEqual([userGlobal(5)])
+    expect(atBound.included).toEqual([userGlobal(2)])
     expect(overBound.rendered.text).toBe('Workspace instruction budget 318 bytes: omitted ~/.ciallo/AGENTS.md, AGENTS.md, aaaaaaaaaa/AGENTS.md, '
       + 'aaaaaaaaaa/bbbbbbbbbb/AGENTS.md, aaaaaaaaaa/bbbbbbbbbb/cccccccccc/AGENTS.md; '
       + 'truncated aaaaaaaaaa/bbbbbbbbbb/cccccccccc/dddddddddd/AGENTS.md from 5000 to 0 bytes')
@@ -1500,7 +1500,7 @@ describe('workspace context rendering', () => {
 
   it('keeps both chains whole when each fills its budget exactly and truncates both one byte lower', () => {
     const files = [
-      { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.ciallo/AGENTS.md', content: 'g'.repeat(289) },
+      { absolutePath: '/home/user/.dsh/AGENTS.md', displayPath: '~/.ciallo/AGENTS.md', content: 'g'.repeat(286) },
       { absolutePath: '/repo/AGENTS.md', displayPath: 'AGENTS.md', content: 'p'.repeat(296) },
     ]
     for (const file of files) {
@@ -1514,7 +1514,7 @@ describe('workspace context rendering', () => {
     expect(Buffer.byteLength(exact.rendered.text, 'utf8')).toBe(928)
     expect(exact.included).toEqual(files)
     expect(below.rendered.text.split('\n')[1]).toBe(
-      'Workspace instruction budget 599 bytes: truncated ~/.ciallo/AGENTS.md from 289 to 198 bytes, AGENTS.md from 296 to 212 bytes',
+      'Workspace instruction budget 599 bytes: truncated ~/.ciallo/AGENTS.md from 286 to 192 bytes, AGENTS.md from 296 to 212 bytes',
     )
     expect(below.rendered.omitted).toEqual([])
     expect(below.included).toEqual(files)
@@ -1529,13 +1529,13 @@ describe('workspace context rendering', () => {
 
     expect(rendered.text).toBe([
       '<system-reminder>',
-      'Workspace instruction budget 300 bytes: truncated ~/.ciallo/AGENTS.md from 1000 to 51 bytes, pkg/AGENTS.md from 1000 to 57 bytes',
+      'Workspace instruction budget 300 bytes: truncated ~/.ciallo/AGENTS.md from 1000 to 45 bytes, pkg/AGENTS.md from 1000 to 57 bytes',
       '',
       'Workspace instructions were omitted or truncated to fit the configured byte budget.',
       '',
       'Instructions from: ~/.ciallo/AGENTS.md',
       '',
-      'g'.repeat(51),
+      'g'.repeat(45),
       '',
       'Instructions from: pkg/AGENTS.md',
       '',
@@ -1609,13 +1609,13 @@ describe('workspace context rendering', () => {
     const rendered = renderAgentInstructions(files, { maxBytes: 700 })
 
     expect(rendered.truncated).toEqual([
-      { displayPath: '~/.ciallo/AGENTS.md', originalBytes: 1200, includedBytes: 297 },
+      { displayPath: '~/.ciallo/AGENTS.md', originalBytes: 1200, includedBytes: 291 },
       { displayPath: 'AGENTS.md', originalBytes: 1200, includedBytes: 312 },
     ])
     expect(rendered.text).toContain([
       'Instructions from: ~/.ciallo/AGENTS.md',
       '',
-      '规'.repeat(99),
+      '规'.repeat(97),
       '',
       'Instructions from: AGENTS.md',
       '',
@@ -4302,7 +4302,7 @@ describe('dynamic nested workspace context injection', () => {
       await ctx.plugin(ToolFs)
       pinHarnessHome(home)
       await mountAgentInstructionsPlugin(ctx, { maxBytes: 65536 })
-      await ctx.plugin(AgentLoop, { agents: [] })
+      await ctx.plugin(AgentLoop, {})
       ctx.llm.registerAdapter(['mock'], adapter)
       const agent = await ctx.agentLoop.create(brandString<SessionId>('workspace-context-abort'), { provider: 'mock', model: 'mock' }, { cwd: root })
       ctx.tools.register(defineContentToolFixture({
@@ -4409,7 +4409,7 @@ describe('dynamic nested workspace context injection', () => {
     }
   })
 
-  it('projects no nested instructions for a file tool call in an environment the Session has not selected', async () => {
+  it('projects no nested instructions for a file tool call in an execution host the Session has not selected', async () => {
     const root = join(await tempRepo(), 'virtual-repo')
     const home = join(await tempRepo(), 'virtual-home')
     const ctx = new Context()
@@ -4423,19 +4423,19 @@ describe('dynamic nested workspace context injection', () => {
       pinHarnessHome(home)
       await mountAgentInstructionsPlugin(ctx, { maxBytes: 65536 })
       const agent = await stubAgent(root)
-      const touch = (callId: string, directory: string, environment?: ToolEnvironmentTarget): void => {
+      const touch = (callId: string, directory: string, host?: ToolHostTarget): void => {
         ctx.emit('tools/result', stubToolExecution({
           callId: brandString<ToolCallId>(callId),
           name: 'write',
           arguments: { file_path: join(directory, 'file.txt') },
           agent,
           signal: new AbortController().signal,
-          ...environment === undefined ? {} : { environment },
+          ...host === undefined ? {} : { host },
         }), { content: [{ type: 'text', text: 'ok' }], isError: false, value: null })
       }
 
       // Projections of one Agent run in order, so the local touch's context follows the remote touch's.
-      touch('remote-write', 'other', { id: brandString<ToolEnvironmentId>('build-host'), cwd: root })
+      touch('remote-write', 'other', { id: brandString<ToolHostId>('build-host'), cwd: root })
       touch('local-write', 'pkg')
       const context = await agentInstructionsOf(agent)
       expect(context.source.kind === 'agent-instructions' && context.source.changes.map(change => change.path)).toEqual([join('pkg', 'AGENTS.md')])
@@ -5999,7 +5999,7 @@ describe('dynamic nested workspace context injection', () => {
             name: 'read',
             arguments: { file_path: join('pkg', 'deep', 'file.txt') },
             ...exec.agent === undefined ? {} : { agent: exec.agent },
-            parent: { token: exec.token, environment: exec.environment },
+            parent: { token: exec.token, host: exec.host },
             ...exec.signal === undefined ? {} : { signal: exec.signal },
           })
           for (const context of nested.additionalContexts ?? []) exec.deferContext(context)
@@ -6053,7 +6053,7 @@ describe('dynamic nested workspace context injection', () => {
 
       ctx.emit('tools/result', stubToolExecution({
         token: Symbol('nested-read') as ToolExecutionToken,
-        parent: { token: outerToken, environment: undefined },
+        parent: { token: outerToken, host: undefined },
         signal: testToolSignal,
         callId: brandString<ToolCallId>('nested-read'),
         name: 'read',
@@ -6062,7 +6062,7 @@ describe('dynamic nested workspace context injection', () => {
       }), { content: [], isError: false, value: null })
       ctx.emit('tools/result', stubToolExecution({
         token: Symbol('nested-non-file') as ToolExecutionToken,
-        parent: { token: outerToken, environment: undefined },
+        parent: { token: outerToken, host: undefined },
         signal: testToolSignal,
         callId: brandString<ToolCallId>('nested-non-file'),
         name: 'search',
@@ -6071,7 +6071,7 @@ describe('dynamic nested workspace context injection', () => {
       }), { content: [], isError: false, value: null })
       ctx.emit('tools/result', stubToolExecution({
         token: Symbol('second-nested-read') as ToolExecutionToken,
-        parent: { token: outerToken, environment: undefined },
+        parent: { token: outerToken, host: undefined },
         signal: testToolSignal,
         callId: brandString<ToolCallId>('second-nested-read'),
         name: 'read',

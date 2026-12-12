@@ -17,8 +17,10 @@ import {
   dshHomeDisplay,
   resolveDshHome,
 } from '@deepseek-ai/dsh-home-paths'
-import type { SessionHeader } from '@deepseek-ai/dsh-session'
+import type { SessionHeader, SessionSeqCursor } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-session-data'
 import type {} from '@deepseek-ai/dsh-session-persistence'
+import type {} from '@deepseek-ai/dsh-session-projection'
 import {
   checkpointRecord,
   projectionCacheDomainSpec,
@@ -27,6 +29,7 @@ import {
 } from '@deepseek-ai/dsh-session-projection-cache'
 import type {} from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/dsh-storage-domain'
+import { snapshotJsonValue } from '@deepseek-ai/dsh-util-values'
 import type {} from '@deepseek-ai/dsh-workspace'
 import { parseDocument } from 'yaml'
 import type {
@@ -684,6 +687,22 @@ function legacyCheckpointMatchesHeader(stored: CheckpointIdentity, header: Sessi
     && (stored.isSeeded ?? false) === header.isSeeded
 }
 
+function hasCachedProjections(
+  header: SessionHeader,
+  projectionCache: NonNullable<Context['sessionProjectionCache']>,
+  sessionData: Context['sessionData'] | undefined,
+  sessionProjections: Context['sessionProjections'] | undefined,
+): boolean {
+  if (sessionProjections !== undefined && sessionProjections.getProjectionsFromCache(header) !== undefined) {
+    return true
+  }
+  if (sessionData !== undefined) {
+    return sessionData.getStatesFromCache(header) !== undefined
+      || sessionData.getStatesFromCache(header, ['title'], { acceptLowerFormatVersion: true }) !== undefined
+  }
+  return projectionCache.checkpointRowsForHeader(header, { acceptLowerFormatVersion: true }) !== undefined
+}
+
 async function readRoots(context: LegacyDshContext): Promise<{
   readonly legacyRoot: string
   readonly targetRoot: string
@@ -734,16 +753,15 @@ export async function inspectLegacyDsh(
   if (sessions.length > 0 && newSessionCount === 0) {
     const persistence = context.ctx.get('sessionPersistence')
     const projectionCache = context.ctx.get('sessionProjectionCache')
+    const sessionData = context.ctx.get('sessionData')
+    const sessionProjections = context.ctx.get('sessionProjections')
     if (persistence !== undefined && projectionCache !== undefined) {
       const persisted = await persistence.list(signal === undefined ? {} : { signal })
       let uncachedColdCount = 0
       for (const record of persisted) {
         signal?.throwIfAborted()
         if (record.header.origin === 'subagent' || record.header.cwd === undefined) continue
-        if (
-          projectionCache.cachedSnapshot(record.header) === undefined
-          && projectionCache.cachedPredecessorTitle(record.header) === undefined
-        ) {
+        if (!hasCachedProjections(record.header, projectionCache, sessionData, sessionProjections)) {
           uncachedColdCount++
         }
       }
@@ -1009,6 +1027,8 @@ export async function importLegacyDsh(
     }
 
     const projectionCache = context.ctx.get('sessionProjectionCache')
+    const sessionData = context.ctx.get('sessionData')
+    const sessionProjections = context.ctx.get('sessionProjections')
     if (projectionCache !== undefined) {
       const cacheTable = context.ctx.get('storageDomain')
         ?.get(projectionCacheDomainSpec.name)
@@ -1023,10 +1043,7 @@ export async function importLegacyDsh(
       for (const record of byNewest) {
         signal?.throwIfAborted()
         if (record.header.origin === 'subagent' || record.header.cwd === undefined) continue
-        if (
-          projectionCache.cachedSnapshot(record.header) !== undefined
-          || projectionCache.cachedPredecessorTitle(record.header) !== undefined
-        ) {
+        if (hasCachedProjections(record.header, projectionCache, sessionData, sessionProjections)) {
           continue
         }
 
@@ -1042,10 +1059,7 @@ export async function importLegacyDsh(
                 String(error),
               )
             }
-            if (
-              projectionCache.cachedSnapshot(record.header) !== undefined
-              || projectionCache.cachedPredecessorTitle(record.header) !== undefined
-            ) {
+            if (hasCachedProjections(record.header, projectionCache, sessionData, sessionProjections)) {
               continue
             }
           }
@@ -1054,36 +1068,44 @@ export async function importLegacyDsh(
         if (
           record.formatStatus === 'migration-required'
           || warmed >= MAX_PROJECTION_WARM_SESSIONS
-          || typeof persistence.open !== 'function'
+          || sessionData === undefined
+          || cacheTable === undefined
         ) {
           continue
         }
         try {
-          const openOptions = signal === undefined ? undefined : { signal }
-          const handle = await persistence.open(record.header.id, 'read', openOptions)
-          let read
-          try {
-            read = await handle.read(0, undefined, openOptions)
-          } finally {
-            await handle.close()
+          const data = await sessionData.open(
+            record.header.id,
+            signal === undefined ? { mode: 'read' } : { mode: 'read', signal },
+          )
+          const snapshot = data.getStates()
+          const rawRows: Record<string, { ver: number; seq: SessionSeqCursor; val: unknown }> = {}
+          for (const [key, meta] of Object.entries(snapshot.meta)) {
+            if (meta.stateVersion === undefined) continue
+            rawRows[key] = { ver: meta.stateVersion, seq: meta.seq, val: structuredClone(snapshot.states[key]) }
           }
-          projectionCache.coldSnapshot(handle.header, handle.inheritedEventCount, read.events)
+          const detached = snapshotJsonValue(rawRows)
+          const validated = detached === undefined
+            ? undefined
+            : checkpointRecord.safeParse({
+              identity: {
+                formatVersion: data.header.version,
+                createdAt: data.header.createdAt,
+                ...(data.header.cwd === undefined ? {} : { cwd: data.header.cwd }),
+                isSeeded: data.header.isSeeded,
+                inheritedEventCount: data.inheritedEventCount,
+              },
+              rows: detached,
+            })
+          if (validated?.success === true && Object.keys(validated.data.rows).length > 0) {
+            await cacheTable.put(record.header.id, validated.data)
+          }
           warmed++
           if (warmed % PROJECTION_WARM_YIELD_INTERVAL === 0) await scheduler.yield()
         } catch (error) {
           context.ctx.get('logger')?.warn(
             'legacy-dsh: cold projection warm-up failed for session %s: %s',
             record.header.id,
-            String(error),
-          )
-        }
-      }
-      if (warmed > 0 && cacheTable !== undefined) {
-        try {
-          await cacheTable.delete('__legacy_dsh_drain_barrier__')
-        } catch (error) {
-          context.ctx.get('logger')?.warn(
-            'legacy-dsh: projection cache drain barrier failed: %s',
             String(error),
           )
         }
